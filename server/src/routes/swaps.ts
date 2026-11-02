@@ -1,9 +1,9 @@
 import { and, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { type Env, HttpError, invalido, nonTrovato, vietato } from '../context'
+import { type Env, HttpError, idPercorso, invalido, nonTrovato, vietato } from '../context'
 import { db, pool, schema } from '../db/index'
-import { type ISODate, weekKey, workingDays } from '../lib/dates'
+import { ISO, type ISODate, weekKey, workingDays } from '../lib/dates'
 import { avvisa } from '../lib/notify'
 import { type Albero, radice, unitaDiProgrammazione } from '../permissions'
 import { chiave, type Contesto, effetti, possibili, type Proposta, type Tipo, validaScambio } from '../scambio'
@@ -11,7 +11,6 @@ import { giorniIndisponibili } from './absences'
 import { personeDellUnita } from './org'
 
 export const swaps = new Hono<Env>()
-const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
 
 /** Ora locale, come la legge chi ha in mano il telefono. */
 const oraCorrente = () =>
@@ -283,7 +282,7 @@ async function caricaScambio(id: number) {
 
 swaps.post('/:id/accetta', async (c) => {
   const a = c.get('attore'), alb = c.get('albero')
-  const s = await caricaScambio(Number(c.req.param('id')))
+  const s = await caricaScambio(idPercorso(c.req.param('id')))
   if (s.destinatarioId !== a.id) throw vietato('Solo chi riceve la proposta può accettarla')
   if (s.stato !== 'proposto') throw new HttpError(409, 'Questa proposta è già stata chiusa')
   if (scaduta(s, oggiISO())) throw new HttpError(409, 'Questa proposta è scaduta')
@@ -314,7 +313,7 @@ swaps.post('/:id/accetta', async (c) => {
 
 swaps.post('/:id/rifiuta', async (c) => {
   const a = c.get('attore')
-  const s = await caricaScambio(Number(c.req.param('id')))
+  const s = await caricaScambio(idPercorso(c.req.param('id')))
   if (s.destinatarioId !== a.id) throw vietato('Solo chi riceve la proposta può rifiutarla')
   if (s.stato !== 'proposto') throw new HttpError(409, 'Questa proposta è già stata chiusa')
 
@@ -331,7 +330,7 @@ swaps.post('/:id/rifiuta', async (c) => {
 
 swaps.delete('/:id', async (c) => {
   const a = c.get('attore')
-  const s = await caricaScambio(Number(c.req.param('id')))
+  const s = await caricaScambio(idPercorso(c.req.param('id')))
   if (s.proponenteId !== a.id) throw vietato('Solo chi propone può ritirare')
   if (s.stato !== 'proposto') throw new HttpError(409, 'Questa proposta è già stata chiusa')
 

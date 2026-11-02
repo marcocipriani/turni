@@ -1,8 +1,8 @@
 import { and, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { type Env, HttpError } from '../context'
+import { dataDa, type Env, HttpError } from '../context'
 import { db, schema } from '../db/index'
-import { addDays, eachDay, type ISODate, weekday } from '../lib/dates'
+import { addDays, eachDay, weekday } from '../lib/dates'
 import { dividiGiornata } from '../lib/giornata'
 import { puoVedereCausale, radice, sottoalbero, unitaDiProgrammazione } from '../permissions'
 import { giorniIndisponibili } from './absences'
@@ -19,9 +19,10 @@ overview.get('/', async (c) => {
   if (a.ruolo === 'admin') throw new HttpError(403, 'L\'amministratore non accede alle programmazioni')
 
   const oggi = new Date().toISOString().slice(0, 10)
-  const da = (c.req.query('da') ?? oggi) as ISODate
-  const aData = (c.req.query('a') ?? addDays(da, 20)) as ISODate
-  if (aData < da) throw new HttpError(422, 'Intervallo non valido')
+  const da = dataDa(c.req.query('da') ?? oggi)
+  const aData = dataDa(c.req.query('a') ?? addDays(da, 20))
+  // Un anno basta a ogni vista, e ogni giorno in più costa memoria a tutti.
+  if (aData < da || aData > addDays(da, 366)) throw new HttpError(422, 'Intervallo non valido')
 
   // Il dirigente guarda tutto il sottoalbero; gli altri la propria unità.
   const unitaVisibili = a.ruolo === 'dirigente' && a.unitId != null

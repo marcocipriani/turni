@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { type Env, HttpError, nonTrovato, vietato } from '../context'
+import { type Env, HttpError, idPercorso, nonTrovato, vietato } from '../context'
 import { db, schema } from '../db/index'
 import { traccia } from '../lib/audit'
 import { avvisa } from '../lib/notify'
@@ -42,7 +42,7 @@ export async function personeDellUnita(albero: Albero, unitId: number): Promise<
 /* ── Unità ──────────────────────────────────────────────────────── */
 
 org.get('/unita/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, id)) throw vietato()
   const [u] = await db.select().from(schema.unit).where(eq(schema.unit.id, id)).limit(1)
@@ -91,7 +91,7 @@ org.post('/unita', async (c) => {
 })
 
 org.patch('/unita/:id/limiti', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!puoAmministrareUnita(c.get('attore'), id)) throw vietato()
   const b = z.object({
     smartMinSettimana: z.number().int().min(0).max(7).nullable(),
@@ -107,7 +107,7 @@ org.patch('/unita/:id/limiti', async (c) => {
 
 /** Interruttore e ora limite dello scambio: scelta dell'unità, non del sistema. */
 org.patch('/unita/:id/scambio', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!puoAmministrareUnita(c.get('attore'), id)) throw vietato()
   const b = z.object({
     scambioAttivo: z.boolean(),
@@ -120,7 +120,7 @@ org.patch('/unita/:id/scambio', async (c) => {
 })
 
 org.get('/unita/:id/persone', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, id)) throw vietato()
   return c.json(await personeDellUnita(alb, id))
@@ -129,13 +129,13 @@ org.get('/unita/:id/persone', async (c) => {
 /* ── Settori ────────────────────────────────────────────────────── */
 
 org.get('/unita/:id/settori', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!puoLeggereUnita(c.get('albero'), c.get('attore'), id)) throw vietato()
   return c.json(await db.select().from(schema.sector).where(eq(schema.sector.unitId, id)).orderBy(asc(schema.sector.ordine)))
 })
 
 org.post('/unita/:id/settori', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!puoAmministrareUnita(c.get('attore'), id)) throw vietato()
   const b = z.object({
     nome: z.string().min(2), richiedePresidio: z.boolean().default(false), ordine: z.number().int().default(0),
@@ -146,7 +146,7 @@ org.post('/unita/:id/settori', async (c) => {
 })
 
 org.patch('/settori/:sid', async (c) => {
-  const sid = Number(c.req.param('sid'))
+  const sid = idPercorso(c.req.param('sid'))
   const [s] = await db.select().from(schema.sector).where(eq(schema.sector.id, sid)).limit(1)
   if (!s) throw nonTrovato('Settore non trovato')
   if (!puoAmministrareUnita(c.get('attore'), s.unitId)) throw vietato()
@@ -159,7 +159,7 @@ org.patch('/settori/:sid', async (c) => {
 })
 
 org.delete('/settori/:sid', async (c) => {
-  const sid = Number(c.req.param('sid'))
+  const sid = idPercorso(c.req.param('sid'))
   const [s] = await db.select().from(schema.sector).where(eq(schema.sector.id, sid)).limit(1)
   if (!s) throw nonTrovato('Settore non trovato')
   if (!puoAmministrareUnita(c.get('attore'), s.unitId)) throw vietato()
@@ -170,7 +170,7 @@ org.delete('/settori/:sid', async (c) => {
 
 /** Assegna una persona a un settore, o la toglie passando `sectorId: null`. */
 org.post('/unita/:id/assegna-settore', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!puoAmministrareUnita(c.get('attore'), id)) throw vietato()
   const b = z.object({ userId: z.number().int(), sectorId: z.number().int().nullable() })
     .safeParse(await c.req.json())
@@ -190,7 +190,7 @@ org.post('/unita/:id/assegna-settore', async (c) => {
 /* ── Deleghe di organizzatore ───────────────────────────────────── */
 
 org.get('/unita/:id/organizzatori', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!puoLeggereUnita(c.get('albero'), c.get('attore'), id)) throw vietato()
   const righe = await db.select({
     userId: schema.organizer.userId, nome: schema.user.nome, cognome: schema.user.cognome,
@@ -200,7 +200,7 @@ org.get('/unita/:id/organizzatori', async (c) => {
 })
 
 org.post('/unita/:id/organizzatori', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore')
   if (!puoAmministrareUnita(a, id)) throw vietato('Solo il dirigente nomina gli organizzatori')
   const b = z.object({ userId: z.number().int() }).safeParse(await c.req.json())
@@ -220,7 +220,7 @@ org.post('/unita/:id/organizzatori', async (c) => {
 })
 
 org.delete('/unita/:id/organizzatori/:userId', async (c) => {
-  const id = Number(c.req.param('id')), userId = Number(c.req.param('userId'))
+  const id = idPercorso(c.req.param('id')), userId = idPercorso(c.req.param('userId'))
   const a = c.get('attore')
   if (!puoAmministrareUnita(a, id)) throw vietato()
   await db.delete(schema.organizer)
@@ -236,7 +236,7 @@ org.delete('/unita/:id/organizzatori/:userId', async (c) => {
 /* ── Stanze e scrivanie ─────────────────────────────────────────── */
 
 org.get('/unita/:id/stanze', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, id)) throw vietato()
   const stanze = await db.select().from(schema.room).where(eq(schema.room.unitId, id))
@@ -294,7 +294,7 @@ org.post('/stanze', async (c) => {
 
 /** La stanza cambia nome, soprannome, piano o sede; la capienza no, quella la fanno le scrivanie. */
 org.patch('/stanze/:rid', async (c) => {
-  const rid = Number(c.req.param('rid'))
+  const rid = idPercorso(c.req.param('rid'))
   const [r] = await db.select().from(schema.room).where(eq(schema.room.id, rid)).limit(1)
   if (!r) throw nonTrovato('Stanza non trovata')
   if (!puoAmministrareUnita(c.get('attore'), r.unitId)) throw vietato()
@@ -325,7 +325,7 @@ org.patch('/stanze/:rid', async (c) => {
  * cancellare si disattiva, e sparisce dai conti senza perdere lo storico.
  */
 org.delete('/stanze/:rid', async (c) => {
-  const rid = Number(c.req.param('rid'))
+  const rid = idPercorso(c.req.param('rid'))
   const [r] = await db.select().from(schema.room).where(eq(schema.room.id, rid)).limit(1)
   if (!r) throw nonTrovato('Stanza non trovata')
   if (!puoAmministrareUnita(c.get('attore'), r.unitId)) throw vietato()
@@ -342,7 +342,7 @@ org.delete('/stanze/:rid', async (c) => {
 })
 
 org.post('/stanze/:rid/scrivanie', async (c) => {
-  const rid = Number(c.req.param('rid'))
+  const rid = idPercorso(c.req.param('rid'))
   const [r] = await db.select().from(schema.room).where(eq(schema.room.id, rid)).limit(1)
   if (!r) throw nonTrovato('Stanza non trovata')
   const a = c.get('attore')
@@ -355,7 +355,7 @@ org.post('/stanze/:rid/scrivanie', async (c) => {
 })
 
 org.patch('/scrivanie/:did', async (c) => {
-  const did = Number(c.req.param('did'))
+  const did = idPercorso(c.req.param('did'))
   const [d] = await db.select().from(schema.desk).where(eq(schema.desk.id, did)).limit(1)
   if (!d) throw nonTrovato('Scrivania non trovata')
   const [r] = await db.select().from(schema.room).where(eq(schema.room.id, d.roomId)).limit(1)

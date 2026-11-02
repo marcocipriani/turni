@@ -2,11 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { z } from 'zod'
-import { type Env, HttpError, nonTrovato, vietato } from '../context'
+import { type Env, HttpError, idPercorso, nonTrovato, vietato } from '../context'
 import { db, schema } from '../db/index'
 import { traccia } from '../lib/audit'
 import { carica, MODELLI, NOME_FILE, type Tabella, TABELLE } from '../lib/caricamento'
-import { italianHolidays } from '../lib/dates'
+import { ISO, italianHolidays } from '../lib/dates'
 import { esporta, SEZIONI, type Sezione } from '../lib/esportazione'
 
 import { hashPassword } from '../lib/password'
@@ -153,7 +153,7 @@ async function conDiscendenti(id: number): Promise<Set<number>> {
 
 /** Rinomina o sposta un'unità nell'organigramma. */
 admin.patch('/unita/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const b = z.object({
     nome: z.string().min(2).optional(),
     sigla: z.string().max(32).nullable().optional(),
@@ -190,7 +190,7 @@ admin.patch('/unita/:id', async (c) => {
  * stanze o programmazioni. Svuotarla è una decisione, non un effetto collaterale.
  */
 admin.delete('/unita/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   if (!(await esiste(id))) throw new HttpError(404, 'Unità non trovata')
 
   const legami: [string, string, number][] = [
@@ -243,7 +243,7 @@ admin.post('/utenti', async (c) => {
 
 /** Correzione dell'anagrafica: nome, posta, unità. Il ruolo non si tocca da qui. */
 admin.patch('/utenti/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const b = z.object({
     nome: z.string().min(1).optional(), cognome: z.string().min(1).optional(),
     email: z.string().email().optional(), unitId: z.number().int().optional(),
@@ -273,7 +273,7 @@ admin.patch('/utenti/:id', async (c) => {
 })
 
 admin.post('/utenti/:id/reset-password', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   // Reimpostare chiude tutte le sessioni dell'interessato: farlo su sé stessi
   // significherebbe cadere fuori mentre la password nuova è ancora a schermo.
   if (id === c.get('attore').id) {
@@ -298,7 +298,7 @@ admin.post('/utenti/:id/reset-password', async (c) => {
 })
 
 admin.post('/utenti/:id/attivo', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore')
   const b = z.object({ attivo: z.boolean() }).safeParse(await c.req.json())
   if (!b.success) throw new HttpError(422, 'Valore non valido')
@@ -360,7 +360,7 @@ admin.patch('/causali/:id', async (c) => {
   const b = z.object({ etichetta: z.string().min(2).optional(), attiva: z.boolean().optional() })
     .safeParse(await c.req.json())
   if (!b.success) throw new HttpError(422, 'Dati non validi')
-  await db.update(schema.absenceReason).set(b.data).where(eq(schema.absenceReason.id, Number(c.req.param('id'))))
+  await db.update(schema.absenceReason).set(b.data).where(eq(schema.absenceReason.id, idPercorso(c.req.param('id'))))
   return c.json({ ok: true })
 })
 
@@ -369,7 +369,7 @@ admin.get('/festivita', async (c) =>
 
 admin.post('/festivita', async (c) => {
   const b = z.object({
-    data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), descrizione: z.string().min(2),
+    data: ISO, descrizione: z.string().min(2),
     unitId: z.number().int().nullable().optional(),
   }).safeParse(await c.req.json())
   if (!b.success) throw new HttpError(422, 'Festività non valida')
@@ -386,7 +386,7 @@ admin.post('/festivita', async (c) => {
 })
 
 admin.delete('/festivita/:id', async (c) => {
-  await db.delete(schema.holiday).where(eq(schema.holiday.id, Number(c.req.param('id'))))
+  await db.delete(schema.holiday).where(eq(schema.holiday.id, idPercorso(c.req.param('id'))))
   return c.json({ ok: true })
 })
 

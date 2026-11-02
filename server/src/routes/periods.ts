@@ -1,11 +1,11 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { type Env, HttpError, nonTrovato, vietato } from '../context'
+import { dataDa, type Env, HttpError, idPercorso, nonTrovato, vietato } from '../context'
 import { db, schema } from '../db/index'
 import { traccia } from '../lib/audit'
 import { virgolette } from '../lib/csv'
-import { type ISODate, oggiISO, weekKey, weekday, workingDays } from '../lib/dates'
+import { ISO, type ISODate, oggiISO, weekKey, weekday, workingDays } from '../lib/dates'
 import { avvisa } from '../lib/notify'
 import { generate, type Persona, type Stanza } from '../generate'
 import {
@@ -18,7 +18,6 @@ import { giorniIndisponibili, giorniIndisponibiliDettaglio } from './absences'
 import { personeDellUnita, type PersonaUnita } from './org'
 
 export const periods = new Hono<Env>()
-const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
 
 async function caricaPeriodo(id: number) {
   const [p] = await db.select().from(schema.period).where(eq(schema.period.id, id)).limit(1)
@@ -325,7 +324,7 @@ async function copiaPeriodo(
 /* ── Griglia ────────────────────────────────────────────────────── */
 
 periods.get('/:id/griglia', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, p.unitId)) throw vietato()
   // Una bozza si apre solo a chi la sta costruendo, anche puntandola per id.
@@ -429,7 +428,7 @@ async function scriviCelle(p: typeof schema.period.$inferSelect, a: Attore, alb:
 }
 
 periods.put('/:id/cella', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const b = CellaIn.extend({ motivazione: z.string().max(500).optional() }).safeParse(await c.req.json())
   if (!b.success) throw new HttpError(422, 'Dati della cella non validi')
   const { motivazione, ...cella } = b.data
@@ -439,7 +438,7 @@ periods.put('/:id/cella', async (c) => {
 
 /** Più celle insieme: lo scambio trascinando, o una giornata e il suo lucchetto. */
 periods.put('/:id/celle', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const b = z.object({ celle: z.array(CellaIn).min(1).max(50), motivazione: z.string().max(500).optional() })
     .safeParse(await c.req.json())
   if (!b.success) throw new HttpError(422, 'Dati delle celle non validi')
@@ -450,7 +449,7 @@ periods.put('/:id/celle', async (c) => {
 /* ── Generazione ────────────────────────────────────────────────── */
 
 periods.post('/:id/genera', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoProgrammare(a, p.unitId)) throw vietato()
   if (p.stato === 'pubblicato') throw new HttpError(409, 'Un periodo pubblicato va prima riaperto con una revisione')
@@ -523,7 +522,7 @@ periods.post('/:id/genera', async (c) => {
 /* ── Revisione di un periodo pubblicato ─────────────────────────── */
 
 periods.post('/:id/revisione', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore')
   if (!puoProgrammare(a, p.unitId)) throw vietato()
   if (p.stato !== 'pubblicato' || p.revisioneDi != null) {
@@ -559,7 +558,7 @@ periods.post('/:id/revisione', async (c) => {
 
 /** Scartare una revisione: il gemello sparisce, l'originale non è mai stato toccato. */
 periods.delete('/:id', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore')
   if (!puoProgrammare(a, p.unitId)) throw vietato()
   if (p.revisioneDi == null) throw new HttpError(409, 'Si scarta solo una revisione')
@@ -613,7 +612,7 @@ async function applicaRevisione(gemello: typeof schema.period.$inferSelect, auto
 }
 
 periods.post('/:id/invia', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoProgrammare(a, p.unitId)) throw vietato()
   if (p.stato === 'pubblicato') throw new HttpError(409, 'Il periodo è già pubblicato')
@@ -643,7 +642,7 @@ periods.post('/:id/invia', async (c) => {
 })
 
 periods.post('/:id/respingi', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore')
   if (!puoApprovare(a, p.unitId)) throw vietato('Solo il dirigente approva o respinge')
   if (p.stato !== 'in_approvazione') throw new HttpError(409, 'Il periodo non è in approvazione')
@@ -663,7 +662,7 @@ periods.post('/:id/respingi', async (c) => {
 })
 
 periods.post('/:id/approva', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoApprovare(a, p.unitId)) throw vietato('Solo il dirigente approva')
   if (p.stato !== 'in_approvazione') throw new HttpError(409, 'Il periodo non è in approvazione')
@@ -711,7 +710,7 @@ periods.post('/:id/approva', async (c) => {
 })
 
 periods.get('/:id/versioni', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   if (!puoLeggereUnita(c.get('albero'), c.get('attore'), p.unitId)) throw vietato()
   const righe = await db.select({
     versione: schema.periodSnapshot.versione, motivo: schema.periodSnapshot.motivo,
@@ -731,7 +730,7 @@ periods.get('/:id/versioni', async (c) => {
  * griglia mostra già a chiunque possa leggerla.
  */
 periods.get('/:id/differenze', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, p.unitId)) throw vietato()
   if (p.stato !== 'pubblicato' && !puoProgrammare(a, p.unitId)) {
@@ -814,13 +813,13 @@ periods.get('/mio-calendario', async (c) => {
 
 /** Chi è in sede in una certa giornata. Nessuna informazione su chi non c'è. */
 periods.get('/:id/giornata/:data', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, p.unitId)) throw vietato()
   if (p.stato !== 'pubblicato' && !puoProgrammare(a, p.unitId)) {
     throw vietato('Questa programmazione non è ancora pubblicata')
   }
-  const data = c.req.param('data')
+  const data = dataDa(c.req.param('data'))
 
   const persone = await personeDellUnita(alb, p.unitId)
   const celle = await db.select().from(schema.assignment).where(
@@ -853,7 +852,7 @@ periods.get('/:id/giornata/:data', async (c) => {
 
 /** L'export non contiene causali di assenza. Mai. */
 periods.get('/:id/export.csv', async (c) => {
-  const p = await caricaPeriodo(Number(c.req.param('id')))
+  const p = await caricaPeriodo(idPercorso(c.req.param('id')))
   const a = c.get('attore'), alb = c.get('albero')
   if (!puoLeggereUnita(alb, a, p.unitId)) throw vietato()
   if (p.stato !== 'pubblicato' && !puoProgrammare(a, p.unitId)) throw vietato()
@@ -894,7 +893,7 @@ periods.get('/:id/export.csv', async (c) => {
 /* ── Regole ricorrenti ──────────────────────────────────────────── */
 
 periods.get('/regole/:unitId', async (c) => {
-  const unitId = Number(c.req.param('unitId'))
+  const unitId = idPercorso(c.req.param('unitId'))
   if (!puoLeggereUnita(c.get('albero'), c.get('attore'), unitId)) throw vietato()
   return c.json(await db.select().from(schema.recurringRule).where(eq(schema.recurringRule.unitId, unitId)))
 })
@@ -913,7 +912,7 @@ periods.post('/regole', async (c) => {
 })
 
 periods.delete('/regole/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const [r] = await db.select().from(schema.recurringRule).where(eq(schema.recurringRule.id, id)).limit(1)
   if (!r) throw nonTrovato('Regola non trovata')
   if (!puoProgrammare(c.get('attore'), r.unitId)) throw vietato()

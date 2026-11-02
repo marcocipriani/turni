@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm'
 import { Hono } from 'hono'
-import { type Env, HttpError } from '../context'
+import { dataDa, type Env, HttpError } from '../context'
 import { db, schema } from '../db/index'
 import { virgolette } from '../lib/csv'
 import { eachDay, type ISODate, weekday } from '../lib/dates'
@@ -28,7 +28,7 @@ mio.get('/', async (c) => {
   if (a.ruolo === 'admin') throw new HttpError(403, 'L\'amministratore non accede alle programmazioni')
 
   const oggi = new Date().toISOString().slice(0, 10) as ISODate
-  const da = (c.req.query('da') ?? oggi) as ISODate
+  const da = dataDa(c.req.query('da') ?? oggi)
 
   const unitId = unitaDiProgrammazione(alb, a.ruolo, a.unitId)
   if (unitId == null) return c.json({ da, giorni: [], stanze: [], settore: null, settori: [], scambio: null })
@@ -185,7 +185,7 @@ mio.get('/export.csv', async (c) => {
   if (a.ruolo === 'admin') throw new HttpError(403, 'L\'amministratore non accede alle programmazioni')
 
   const oggi = new Date().toISOString().slice(0, 10) as ISODate
-  const da = (c.req.query('da') ?? oggi) as ISODate
+  const da = dataDa(c.req.query('da') ?? oggi)
   const unitId = unitaDiProgrammazione(alb, a.ruolo, a.unitId)
 
   const periodi = unitId == null ? [] : await db.select().from(schema.period).where(

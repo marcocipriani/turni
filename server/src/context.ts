@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
-import type { Context } from 'hono'
+import type { Context, ErrorHandler } from 'hono'
 import { db, schema } from './db/index'
+import { ISO, type ISODate } from './lib/dates'
 import type { Albero, Attore } from './permissions'
 
 export type Env = { Variables: { attore: Attore; albero: Albero } }
@@ -36,3 +37,24 @@ export class HttpError extends Error {
 export const vietato = (msg = 'Operazione non consentita') => new HttpError(403, msg)
 export const nonTrovato = (msg = 'Risorsa non trovata') => new HttpError(404, msg)
 export const invalido = (msg: string) => new HttpError(422, msg)
+
+/** Un id nel percorso è un numero, o la risorsa non esiste: NaN finirebbe nella query. */
+export function idPercorso(valore: string): number {
+  const id = Number(valore)
+  if (!Number.isSafeInteger(id)) throw nonTrovato()
+  return id
+}
+
+/** Una data da query o percorso: stesse regole di quella nel corpo di una richiesta. */
+export function dataDa(valore: string): ISODate {
+  if (!ISO.safeParse(valore).success) throw invalido('Data non valida')
+  return valore
+}
+
+export const gestisciErrore: ErrorHandler<Env> = (err, c) => {
+  if (err instanceof HttpError) return c.json({ errore: err.message }, err.status)
+  // `c.req.json()` su un corpo che non è JSON: lo sbaglio è di chi chiama.
+  if (err instanceof SyntaxError) return c.json({ errore: 'Richiesta non valida' }, 400)
+  console.error(err)
+  return c.json({ errore: 'Errore interno' }, 500)
+}

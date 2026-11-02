@@ -5,7 +5,7 @@ import { Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import { compress } from 'hono/compress'
 import { cors } from 'hono/cors'
-import { caricaAlbero, caricaAttore, type Env, HttpError } from './context'
+import { caricaAlbero, caricaAttore, type Env, gestisciErrore, HttpError } from './context'
 import { limiteCorpo } from './lib/limite'
 import { bloccatoDaPassword } from './permissions'
 import { absences } from './routes/absences'
@@ -57,11 +57,7 @@ app.use('*', async (c, next) => {
 
 app.use('/api/*', limiteCorpo)
 
-app.onError((err, c) => {
-  if (err instanceof HttpError) return c.json({ errore: err.message }, err.status)
-  console.error(err)
-  return c.json({ errore: 'Errore interno' }, 500)
-})
+app.onError(gestisciErrore)
 
 app.get('/api/salute', (c) => c.json({ ok: true }))
 

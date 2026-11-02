@@ -1,5 +1,14 @@
+import { z } from 'zod'
+
 /** Date di calendario come stringhe `YYYY-MM-DD`: nessun fuso, nessuna sorpresa. */
 export type ISODate = string
+
+/**
+ * Una data che arriva da fuori: vera, e nel secolo delle festività. Il formato
+ * da solo non basta: `9999-12-31` lo rispetta, e sono milioni di giorni.
+ */
+export const ISO = z.iso.date('Data non valida')
+  .refine((d) => d >= '2000-01-01' && d <= '2100-12-31', 'Data non valida')
 
 /** Il giorno corrente dell'ufficio, anche nelle ore in cui UTC è ancora ieri. */
 export const oggiISO = () => new Intl.DateTimeFormat('en-CA', {
@@ -27,9 +36,16 @@ export function weekday(s: ISODate): number {
   return d === 0 ? 7 : d
 }
 
+// Le date ammesse stanno in meno giorni di così. Il confronto è fra stringhe:
+// una fine che non è una data non verrebbe mai raggiunta, e il processo morirebbe
+// di memoria portandosi via tutti.
+const GIORNI_MAX = 40_000
+
 export function eachDay(start: ISODate, end: ISODate): ISODate[] {
   const out: ISODate[] = []
-  for (let d = start; d <= end; d = addDays(d, 1)) out.push(d)
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    if (out.push(d) > GIORNI_MAX) throw new RangeError(`Intervallo non valido: ${start} → ${end}`)
+  }
   return out
 }
 

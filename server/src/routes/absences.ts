@@ -1,16 +1,15 @@
 import { and, asc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { type Env, HttpError, nonTrovato, vietato } from '../context'
+import { type Env, HttpError, idPercorso, nonTrovato, vietato } from '../context'
 import { db, schema } from '../db/index'
 import { traccia } from '../lib/audit'
-import { eachDay, type ISODate, weekday } from '../lib/dates'
+import { eachDay, ISO, type ISODate, weekday } from '../lib/dates'
 import { avvisa } from '../lib/notify'
 import { puoRegistrareAssenzaPer, unitaDiProgrammazione } from '../permissions'
 
 export const absences = new Hono<Env>()
 
-const ISO = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
 
 export type Indisponibilita = { causale: string; assenzaId: number | null; perConto: boolean }
 
@@ -109,7 +108,7 @@ absences.post('/', async (c) => {
 })
 
 absences.delete('/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore')
   const [ass] = await db.select().from(schema.absence).where(eq(schema.absence.id, id)).limit(1)
   if (!ass) throw nonTrovato('Assenza non trovata')
@@ -141,7 +140,7 @@ absences.post('/regole', async (c) => {
 })
 
 absences.delete('/regole/:id', async (c) => {
-  const id = Number(c.req.param('id'))
+  const id = idPercorso(c.req.param('id'))
   const a = c.get('attore')
   const [r] = await db.select().from(schema.absenceRule).where(eq(schema.absenceRule.id, id)).limit(1)
   if (!r) throw nonTrovato('Regola non trovata')

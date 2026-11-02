@@ -26,7 +26,7 @@ describe.skipIf(!url)('regressioni API su MariaDB/MySQL', () => {
     process.env.DATABASE_URL = url!
     database = await import('../db/index')
     const { db, schema: s } = database
-    const { caricaAlbero, caricaAttore, HttpError } = await import('../context')
+    const { caricaAlbero, caricaAttore, gestisciErrore } = await import('../context')
     const { periods } = await import('./periods')
     const { absences } = await import('./absences')
     const { org } = await import('./org')
@@ -40,7 +40,7 @@ describe.skipIf(!url)('regressioni API su MariaDB/MySQL', () => {
       c.set('albero', await caricaAlbero())
       await next()
     })
-    app.onError((e, c) => c.json({ errore: e.message }, e instanceof HttpError ? e.status : 500))
+    app.onError(gestisciErrore)
     app.route('/periodi', periods).route('/assenze', absences).route('/org', org).route('/mio', mio).route('/panoramica', overview).route('/auth', auth).route('/notifiche', notifications)
     const [unit] = await db.insert(s.unit).values({ nome: 'Regressione temporanea' })
     unitId = unit.insertId
@@ -201,5 +201,16 @@ describe.skipIf(!url)('regressioni API su MariaDB/MySQL', () => {
     expect(await quante()).toBe(1)
     await richiesta(collega, 'POST', '/notifiche/push/disiscrivi', { endpoint })
     expect(await quante()).toBe(0)
+  })
+
+  it('date e id storti sono errori di chi chiama: il server non deve cadere', async () => {
+    const stato = async (path: string, metodo = 'GET') => (await richiesta(dirigente, metodo, path)).status
+    expect(await stato('/panoramica?a=abc')).toBe(422)
+    expect(await stato('/panoramica?a=9999-12-31')).toBe(422)
+    expect(await stato('/panoramica?da=2000-01-01&a=2100-12-31')).toBe(422)
+    expect(await stato('/mio?da=abc')).toBe(422)
+    expect(await stato('/mio/export.csv?da=abc')).toBe(422)
+    expect(await stato('/periodi/abc/griglia')).toBe(404)
+    expect(await stato('/assenze/abc', 'DELETE')).toBe(404)
   })
 })
