@@ -82,7 +82,7 @@ async function main() {
 
   /* 6 — un collega non distingue assenza da lavoro agile */
   const [collega] = await db.select().from(schema.user)
-    .where(and(eq(schema.user.ruolo, 'dipendente'), eq(schema.user.attivo, true))).limit(1)
+    .where(and(eq(schema.user.ruolo, 'dipendente'), eq(schema.user.attivo, true), eq(schema.user.unitId, periodo.unitId))).limit(1)
   const s = await sessione(collega!.email)
   const g = await s.get(`/periodi/${periodo.id}/griglia`) as { corpo: { celle: { userId: number; stato: string; causale: string | null }[] } }
   const altrui = g.corpo.celle.filter((c) => c.userId !== collega!.id)
@@ -138,8 +138,8 @@ async function main() {
     scoperti.length ? scoperti.slice(0, 3).join(', ') : `${settori.length} settori`)
 
   console.log(`\n${passati} superati, ${falliti} falliti\n`)
-  await pool.end()
-  if (falliti) process.exit(1)
 }
 
-main().catch(async (e) => { console.error(e); await pool.end(); process.exit(1) })
+main()
+  .catch((e) => { console.error(e); falliti++ })
+  .finally(() => { if (falliti) process.exitCode = 1; return pool.end() })
