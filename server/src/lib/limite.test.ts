@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { attesaResidua, azzera, limiteCorpo, tentativoFallito, tentativoRiuscito } from './limite'
+import {
+  attesaResidua, azzera, ipCliente, limiteCorpo, tentativoFallito, tentativoFallitoDaIp, tentativoRiuscito,
+} from './limite'
 
 describe('limite del corpo', () => {
   const app = new Hono().post('/', limiteCorpo, async (c) => c.text(String((await c.req.arrayBuffer()).byteLength)))
@@ -39,6 +41,16 @@ describe('freno ai tentativi di accesso', () => {
     expect(attesaResidua('a')).toBeLessThanOrEqual(3600)
   })
 
+  it('se si insiste il blocco arriva a un\'ora', () => {
+    let ora = Date.now(), attesa = 0
+    for (let i = 0; i < 14; i++) {
+      tentativoFallito('a', ora)
+      attesa = attesaResidua('a', ora)
+      ora += attesa * 1000 // riprova appena si scioglie
+    }
+    expect(attesa).toBe(3600)
+  })
+
   it('un accesso riuscito azzera il conto', () => {
     for (let i = 0; i < 10; i++) tentativoFallito('a')
     tentativoRiuscito('a')
@@ -56,5 +68,32 @@ describe('freno ai tentativi di accesso', () => {
     // Oltre i quindici minuti il conteggio riparte da capo.
     tentativoFallito('a', ora + 16 * 60_000)
     expect(attesaResidua('a', ora + 16 * 60_000)).toBe(0)
+  })
+
+  it('per un IP la soglia è più alta: un ufficio esce da un indirizzo solo', () => {
+    for (let i = 0; i < 39; i++) tentativoFallitoDaIp('203.0.113.7')
+    expect(attesaResidua('203.0.113.7')).toBe(0)
+    tentativoFallitoDaIp('203.0.113.7')
+    expect(attesaResidua('203.0.113.7')).toBeGreaterThan(0)
+  })
+})
+
+describe('indirizzo di chi chiama', () => {
+  it('vale l\'ultima voce: quelle prima le scrive il client', () => {
+    expect(ipCliente('1.1.1.1, 2.2.2.2, 203.0.113.7')).toBe('203.0.113.7')
+  })
+
+  it('un IPv6 conta per la sua /64: chi ne ha una ne ha miliardi', () => {
+    expect(ipCliente('2001:db8:1:2:aaaa::1')).toBe(ipCliente('2001:db8:1:2:bbbb::2'))
+    expect(ipCliente('2001:db8:1:2::1')).not.toBe(ipCliente('2001:db8:1:3::1'))
+    expect(ipCliente('2001:db8::1')).toBe('2001:db8:0:0')
+  })
+
+  it('un IPv4 scritto alla IPv6 resta quell\'IPv4', () => {
+    expect(ipCliente('::ffff:203.0.113.7')).toBe('203.0.113.7')
+  })
+
+  it.each([undefined, '', 'unknown', '1.1.1.1, unknown'])('da «%s» non ricava niente', (v) => {
+    expect(ipCliente(v)).toBeNull()
   })
 })

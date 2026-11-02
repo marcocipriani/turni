@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { caricaAttore, type Env, HttpError } from '../context'
 import { db, schema } from '../db/index'
 import { traccia } from '../lib/audit'
-import { attesaResidua, tentativoFallito, tentativoRiuscito } from '../lib/limite'
+import { attesaResidua, ipCliente, tentativoFallito, tentativoFallitoDaIp, tentativoRiuscito } from '../lib/limite'
 import { hashPassword, verifyPassword } from '../lib/password'
 
 const COOKIE = process.env.SESSION_COOKIE ?? 'turni_session'
@@ -17,6 +17,13 @@ const impronta = (token: string) => createHash('sha256').update(token).digest('h
 // Per chi non esiste si fa lo stesso lavoro: i tempi di risposta non devono
 // dire ciò che il messaggio unico tace.
 const IMPRONTA_FINTA = hashPassword(randomBytes(32).toString('base64url'))
+
+function fermaSeBloccato(chiavi: string[]) {
+  const attesa = Math.max(...chiavi.map((k) => attesaResidua(k)))
+  if (attesa === 0) return
+  const minuti = Math.ceil(attesa / 60)
+  throw new HttpError(429, `Troppi tentativi. Riprova fra ${minuti} ${minuti === 1 ? 'minuto' : 'minuti'}.`)
+}
 
 export async function creaSessione(userId: number, userAgent: string | undefined) {
   const token = randomBytes(32).toString('base64url')
@@ -46,17 +53,20 @@ auth.post('/login', async (c) => {
   if (!body.success) throw new HttpError(422, 'Email o password mancanti')
 
   const email = body.data.email.toLowerCase()
-  const attesa = attesaResidua(email)
-  if (attesa > 0) {
-    const minuti = Math.ceil(attesa / 60)
-    throw new HttpError(429, `Troppi tentativi. Riprova fra ${minuti} ${minuti === 1 ? 'minuto' : 'minuti'}.`)
-  }
+  const ip = ipCliente(c.req.header('x-forwarded-for'))
+  fermaSeBloccato(ip ? [email, ip] : [email])
 
   const [u] = await db.select().from(schema.user).where(eq(schema.user.email, email)).limit(1)
   // Messaggio unico: non si rivela se l'indirizzo esista.
   const generico = new HttpError(401, 'Credenziali non valide')
   const giusta = await verifyPassword(body.data.password, u?.attivo ? u.passwordHash : await IMPRONTA_FINTA)
-  if (!u?.attivo || !giusta) { tentativoFallito(email); throw generico }
+  if (!u?.attivo || !giusta) {
+    tentativoFallito(email)
+    if (ip) tentativoFallitoDaIp(ip)
+    throw generico
+  }
+  // Solo la casella: se si azzerasse anche l'IP, basterebbe un account proprio
+  // per ricominciare a provare quelli degli altri.
   tentativoRiuscito(email)
 
   // Occasione buona per togliere di mezzo le sessioni scadute: succede a ogni
@@ -105,9 +115,15 @@ auth.post('/password', async (c) => {
   if (!body.success) throw new HttpError(422, 'La nuova password deve avere almeno 8 caratteri')
 
   const [u] = await db.select().from(schema.user).where(eq(schema.user.id, a.id)).limit(1)
-  if (!u || !(await verifyPassword(body.data.attuale, u.passwordHash))) {
+  if (!u) throw new HttpError(401, 'Password attuale non corretta')
+  // Una sessione rubata non deve diventare un modo per indovinare la password.
+  const casella = u.email.toLowerCase()
+  fermaSeBloccato([casella])
+  if (!(await verifyPassword(body.data.attuale, u.passwordHash))) {
+    tentativoFallito(casella)
     throw new HttpError(401, 'Password attuale non corretta')
   }
+  tentativoRiuscito(casella)
   await db.update(schema.user)
     .set({ passwordHash: await hashPassword(body.data.nuova), passwordDaCambiare: false })
     .where(eq(schema.user.id, a.id))

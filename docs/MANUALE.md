@@ -32,7 +32,9 @@ Al primo accesso il sistema chiede di cambiare la password. È obbligatorio, e
 cambiarla chiude ogni altra sessione aperta con la vecchia.
 
 Otto tentativi sbagliati bloccano l'accesso per qualche minuto, e il blocco si
-allunga se si insiste. Se ti succede, aspetta: si scioglie da solo.
+allunga se si insiste, fino a un'ora. Lo stesso vale per un indirizzo di rete da
+cui partono troppi tentativi, anche su caselle diverse. Se ti succede, aspetta:
+si scioglie da solo.
 
 ### Installarla sul telefono
 
