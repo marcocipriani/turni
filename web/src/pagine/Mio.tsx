@@ -92,11 +92,17 @@ export default function Mio() {
     () => new Set<Filtro>(utente?.preferenze?.filtriMio ?? ['presenza']))
   const [aperto, setAperto] = useState<string | null>(null)
   const [daScambiare, setDaScambiare] = useState<string | null>(null)
+  const [panoramica, setPanoramica] = useState<DatiGiorni | null>(null)
 
   const carica = useCallback(() => {
     void getConEta<DatiMio>('/mio')
       .then(({ dati, copiaDel }) => { setDati(dati); setCopiaDel(copiaDel) })
       .catch((e) => setErrore(e.message))
+    // I posti di oggi sono contorno: se non arrivano la riga non c'è, e le
+    // giornate restano quelle che contano. Nessun messaggio d'errore.
+    const oggi = oggiISO()
+    void getConEta<DatiGiorni>(`/panoramica?da=${oggi}&a=${oggi}`)
+      .then(({ dati }) => setPanoramica(dati)).catch(() => setPanoramica(null))
     // Gli scambi non si conservano offline: senza rete non se ne può fare
     // nessuno, e mostrarne di vecchi inviterebbe a rispondere a una proposta
     // che magari è già chiusa.
@@ -116,6 +122,7 @@ export default function Mio() {
     () => new Map((dati?.stanze ?? []).map((s) => [s.id, s])), [dati])
   const nomiSettore = useMemo(
     () => new Map((dati?.settori ?? []).map((s) => [s.id, s.nome])), [dati])
+  const posti = useMemo(() => postiOggi(panoramica, new Set(stanzaPerId.keys())), [panoramica, stanzaPerId])
 
   function alterna(f: Filtro) {
     setAttivi((v) => {
@@ -181,6 +188,8 @@ export default function Mio() {
 
         {scambi && <Scambi elenco={scambi} onCambiato={carica} />}
 
+        <PostiOggi posti={posti} />
+
         {!dati && !errore && <Scheletro righe={6} />}
 
         {dati && dati.giorni.length === 0 && (
@@ -232,6 +241,30 @@ export default function Mio() {
         onChiudi={() => setDaScambiare(null)} onFatto={carica}
       />
     </Vista>
+  )
+}
+
+/* ── Posti liberi oggi: una riga sola, scorre di lato ─────────────── */
+
+function PostiOggi({ posti }: { posti: PostoOggi[] }) {
+  if (posti.length === 0) return null
+  return (
+    // Focalizzabile: chi scorre da tastiera deve poter arrivare all'ultima stanza.
+    <ul aria-label="Posti liberi oggi" tabIndex={0}
+        className="flex items-center gap-2 overflow-x-auto py-0.5">
+      {/* La didascalia dice cosa si conta: in Giorni lo stesso «3/8» sono i
+          presenti, qui sono i posti liberi. */}
+      <li aria-hidden className="mono shrink-0 text-2xs uppercase tracking-[0.06em] text-ink-faint">liberi oggi</li>
+      {posti.map((s) => (
+        <li key={s.id}
+            className={`mono flex shrink-0 items-baseline gap-1.5 rounded-r2 border border-border bg-surface px-2.5 py-1
+                        text-sm ${s.liberi === 0 ? 'text-ink-faint' : ''}`}>
+          <span className="sr-only">Stanza {s.etichetta}: {s.liberi} posti liberi su {s.capienza}</span>
+          <span aria-hidden className="font-semibold">{s.etichetta}</span>
+          <span aria-hidden className={s.liberi === 0 ? '' : 'text-ink-muted'}>{s.liberi}/{s.capienza}</span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
