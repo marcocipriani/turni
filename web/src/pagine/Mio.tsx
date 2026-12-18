@@ -9,6 +9,7 @@ import { useSessione } from '../sessione'
 import { Filtri, SegnoStato, STATI, type Stato } from '../stati'
 import { Bottone, Chip, Messaggio, Scheletro, stileBottone, StatoVuoto, Tag } from '../ui'
 import { Toolbar, Vista } from '../Vista'
+import type { DatiGiorni } from './Giorni'
 import { AvvisoNovita, quando } from './novita'
 import { ModaleScambio, type Proposta, Scambi } from './Scambio'
 import { urlStampa } from './stampaRitorno'
@@ -48,6 +49,26 @@ export function prossimeInsieme(giorni: GiornoMio[], userId: number, dopo: strin
     .filter((g) => g.data > dopo && g.colleghi.some((c) => c.userId === userId))
     .slice(0, quante)
     .map((g) => g.data)
+}
+
+export type PostoOggi = { id: number; etichetta: string; liberi: number; capienza: number }
+
+/**
+ * I posti liberi di oggi, stanza per stanza. Le regole — stanze riservate
+ * fuori, assenze che vincono sulla cella — le applica già `/panoramica`; qui
+ * si conta e basta. Restano le stanze di Mio: per il dirigente la panoramica
+ * porta tutto il sottoalbero. Un giorno senza lavoro non ha posti da contare:
+ * «8/8» di sabato sembrerebbe un dato.
+ */
+export function postiOggi(p: DatiGiorni | null, mie: ReadonlySet<number>): PostoOggi[] {
+  const g = p?.giorni[0]
+  if (!p || !g || !g.feriale || g.festivo || p.periodiPubblicati === 0) return []
+  const occupati = new Map<number, number>()
+  for (const x of g.presenti) if (x.roomId != null) occupati.set(x.roomId, (occupati.get(x.roomId) ?? 0) + 1)
+  return p.stanze
+    .filter((s) => mie.has(s.id))
+    .map((s) => ({ id: s.id, etichetta: s.etichetta, liberi: Math.max(0, s.capienza - (occupati.get(s.id) ?? 0)), capienza: s.capienza }))
+    .sort((a, b) => a.etichetta.localeCompare(b.etichetta, 'it', { numeric: true }))
 }
 
 /* ── Filtri: interruttori indipendenti, non una scelta esclusiva ──── */
